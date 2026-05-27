@@ -64,7 +64,9 @@ export default function Canvas() {
   // Canvas state
   const [localPixels, setLocalPixels] = useState<string[] | null>(null);
   const [selectedColor, setSelectedColor] = useState<string>("#ef4444");
-  const [activeTool, setActiveTool] = useState<"pen" | "eraser" | "picker" | "hand">("pen");
+  const [activeTool, setActiveTool] = useState<
+    "pen" | "eraser" | "picker" | "hand"
+  >("pen");
   const [showGrid, setShowGrid] = useState<boolean>(true);
 
   // Zoom & Pan state
@@ -72,11 +74,17 @@ export default function Canvas() {
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragStart, setDragStart] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
   const [spacePressed, setSpacePressed] = useState<boolean>(false);
 
   // Stats & Log states
-  const [hoveredCoord, setHoveredCoord] = useState<{ x: number; y: number } | null>(null);
+  const [hoveredCoord, setHoveredCoord] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const [paintHistory, setPaintHistory] = useState<PaintLog[]>([]);
   const [isConfirmingClear, setIsConfirmingClear] = useState<boolean>(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -256,7 +264,7 @@ export default function Canvas() {
   const drawOrPickPixel = (
     clientX: number,
     clientY: number,
-    isInitialClick: boolean = false
+    isInitialClick: boolean = false,
   ) => {
     if (!canvasRef.current || !localPixels) return;
 
@@ -412,7 +420,12 @@ export default function Canvas() {
       for (let x = 0; x < size; x++) {
         const idx = y * size + x;
         ctx.fillStyle = localPixels[idx];
-        ctx.fillRect(x * exportScale, y * exportScale, exportScale, exportScale);
+        ctx.fillRect(
+          x * exportScale,
+          y * exportScale,
+          exportScale,
+          exportScale,
+        );
       }
     }
 
@@ -431,8 +444,12 @@ export default function Canvas() {
           <div className="absolute -inset-4 rounded-full bg-indigo-500/20 blur-xl animate-pulse" />
           <div className="relative h-16 w-16 animate-spin rounded-full border-4 border-indigo-500/10 border-t-indigo-500" />
           <div className="flex flex-col items-center gap-2">
-            <h2 className="text-xl font-medium text-zinc-200">Synchronizing Matrix</h2>
-            <p className="text-sm text-zinc-500">Connecting to Convex database...</p>
+            <h2 className="text-xl font-medium text-zinc-200">
+              Synchronizing Matrix
+            </h2>
+            <p className="text-sm text-zinc-500">
+              Connecting to Convex database...
+            </p>
           </div>
         </div>
       </div>
@@ -440,17 +457,17 @@ export default function Canvas() {
   }
 
   // Dynamic cursor styling based on selected tool and spacebar drag state
-  const cursorStyle = spacePressed || isPanning
-    ? "cursor-grabbing"
-    : activeTool === "hand"
-      ? "cursor-grab"
-      : activeTool === "picker"
-        ? "cursor-cell"
-        : "cursor-crosshair";
+  const cursorStyle =
+    spacePressed || isPanning
+      ? "cursor-grabbing"
+      : activeTool === "hand"
+        ? "cursor-grab"
+        : activeTool === "picker"
+          ? "cursor-cell"
+          : "cursor-crosshair";
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 font-sans antialiased select-none">
-      
       {/* Background Neon Grid Decoration */}
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_85%_85%_at_50%_15%,rgba(99,102,241,0.12),rgba(0,0,0,0))]" />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_50%,#000_70%,transparent_100%)] opacity-[0.25]" />
@@ -463,7 +480,10 @@ export default function Canvas() {
               <Sparkles className="h-4 w-4 text-white" />
             </div>
             <h1 className="bg-gradient-to-r from-zinc-100 via-indigo-200 to-indigo-400 bg-clip-text text-xl font-bold tracking-tight text-transparent">
-              r/place <span className="text-indigo-400 font-medium text-sm px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-1">Convex</span>
+              r/place{" "}
+              <span className="text-indigo-400 font-medium text-sm px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-1">
+                Convex
+              </span>
             </h1>
           </div>
           <div className="hidden h-5 w-[1px] bg-zinc-800 md:block" />
@@ -486,7 +506,7 @@ export default function Canvas() {
             <Download className="h-3.5 w-3.5" />
             <span>Export PNG</span>
           </button>
-          
+
           <button
             onClick={() => setIsConfirmingClear(true)}
             className="flex items-center gap-2 rounded-lg bg-red-950/40 px-3 py-1.5 text-xs font-semibold text-red-400 border border-red-900/40 hover:bg-red-900/30 hover:text-red-300 transition-all cursor-pointer shadow-md"
@@ -500,11 +520,12 @@ export default function Canvas() {
 
       {/* Main Workspace Frame */}
       <div className="relative flex flex-1 overflow-hidden">
-        
         {/* Left Floating Tools Tray */}
         <div className="absolute left-6 top-1/2 -translate-y-1/2 flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-2.5 shadow-2xl backdrop-blur-md z-10 transition-all">
-          <div className="text-[10px] font-bold text-zinc-500 tracking-wider text-center pb-1 border-b border-zinc-800">TOOLS</div>
-          
+          <div className="text-[10px] font-bold text-zinc-500 tracking-wider text-center pb-1 border-b border-zinc-800">
+            TOOLS
+          </div>
+
           {/* Pen / Brush */}
           <button
             onClick={() => setActiveTool("pen")}
@@ -516,7 +537,9 @@ export default function Canvas() {
             title="Pen Tool (B / P)"
           >
             <Paintbrush className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">Pen (B)</span>
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+              Pen (B)
+            </span>
           </button>
 
           {/* Eraser */}
@@ -530,7 +553,9 @@ export default function Canvas() {
             title="Eraser (E)"
           >
             <Eraser className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">Eraser (E)</span>
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+              Eraser (E)
+            </span>
           </button>
 
           {/* Color Picker */}
@@ -544,7 +569,9 @@ export default function Canvas() {
             title="Eye Dropper (I)"
           >
             <Pipette className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">Pipette (I)</span>
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+              Pipette (I)
+            </span>
           </button>
 
           {/* Pan Tool */}
@@ -558,7 +585,9 @@ export default function Canvas() {
             title="Hand Tool / Pan (H)"
           >
             <Hand className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">Pan (H)</span>
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+              Pan (H)
+            </span>
           </button>
 
           <div className="h-[1px] bg-zinc-800 my-1" />
@@ -574,7 +603,9 @@ export default function Canvas() {
             title="Toggle Grid Overlay (G)"
           >
             <Grid className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">Grid lines (G)</span>
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+              Grid lines (G)
+            </span>
           </button>
         </div>
 
@@ -587,7 +618,7 @@ export default function Canvas() {
           >
             <ZoomOut className="h-4 w-4" />
           </button>
-          
+
           <div className="px-3 text-xs font-semibold text-zinc-300 min-w-16 text-center">
             {Math.round(zoom * 10)}%
           </div>
@@ -692,16 +723,20 @@ export default function Canvas() {
             {/* Color Palette Section */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Color Palette</span>
+                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                  Color Palette
+                </span>
                 <div className="flex items-center gap-1.5 text-xs text-zinc-500">
                   <span
                     className="h-3 w-3 rounded-full border border-zinc-800"
                     style={{ backgroundColor: selectedColor }}
                   />
-                  <span className="font-mono text-[10px]">{selectedColor.toUpperCase()}</span>
+                  <span className="font-mono text-[10px]">
+                    {selectedColor.toUpperCase()}
+                  </span>
                 </div>
               </div>
-              
+
               {/* Presets Grid */}
               <div className="grid grid-cols-5 gap-2">
                 {PRESET_COLORS.map((color) => (
@@ -724,7 +759,9 @@ export default function Canvas() {
                     {selectedColor === color && (
                       <Check
                         className={`h-4.5 w-4.5 ${
-                          color === "#ffffff" || color === "#f59e0b" || color === "#eab308"
+                          color === "#ffffff" ||
+                          color === "#f59e0b" ||
+                          color === "#eab308"
                             ? "text-black"
                             : "text-white"
                         }`}
@@ -732,7 +769,7 @@ export default function Canvas() {
                     )}
                   </button>
                 ))}
-                
+
                 {/* Custom Color Input Wrapper */}
                 <label
                   className={`h-9 w-9 rounded-lg border-2 border-dashed border-zinc-700 hover:border-zinc-500 flex items-center justify-center cursor-pointer transition-all hover:scale-105 bg-zinc-800/40 relative`}
@@ -749,7 +786,9 @@ export default function Canvas() {
                     }}
                     className="sr-only"
                   />
-                  <span className="text-[18px] font-bold text-zinc-400 leading-none">+</span>
+                  <span className="text-[18px] font-bold text-zinc-400 leading-none">
+                    +
+                  </span>
                 </label>
               </div>
             </div>
@@ -760,14 +799,18 @@ export default function Canvas() {
             <div className="space-y-4">
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-indigo-400" />
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Canvas Insights</span>
+                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                  Canvas Insights
+                </span>
               </div>
 
               {/* Progress Bar of Painted pixels */}
               <div className="space-y-1.5 bg-zinc-900/40 border border-zinc-800/50 rounded-xl p-3">
                 <div className="flex items-center justify-between text-xs text-zinc-400">
                   <span>Painted coverage</span>
-                  <span className="font-mono text-white font-medium">{stats.totalPainted} / 2500 px ({stats.percent}%)</span>
+                  <span className="font-mono text-white font-medium">
+                    {stats.totalPainted} / 2500 px ({stats.percent}%)
+                  </span>
                 </div>
                 <div className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
                   <div
@@ -780,39 +823,57 @@ export default function Canvas() {
               {/* Metadata Badges */}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-2.5 flex flex-col justify-between min-h-16">
-                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">Active Color</span>
+                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">
+                    Active Color
+                  </span>
                   <div className="flex items-center gap-1.5 mt-1">
                     <span
                       className="h-3 w-3 rounded-full border border-zinc-700"
                       style={{ backgroundColor: selectedColor }}
                     />
-                    <span className="font-mono text-zinc-300">{selectedColor}</span>
+                    <span className="font-mono text-zinc-300">
+                      {selectedColor}
+                    </span>
                   </div>
                 </div>
 
                 <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-2.5 flex flex-col justify-between min-h-16">
-                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">Popular Color</span>
+                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">
+                    Popular Color
+                  </span>
                   <div className="flex items-center gap-1.5 mt-1">
                     <span
                       className="h-3 w-3 rounded-full border border-zinc-700"
                       style={{ backgroundColor: stats.popularColor }}
                     />
-                    <span className="font-mono text-zinc-300">{stats.popularColor}</span>
+                    <span className="font-mono text-zinc-300">
+                      {stats.popularColor}
+                    </span>
                   </div>
                 </div>
               </div>
 
               {/* Color breakdown */}
               <div className="space-y-2">
-                <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block">Top Colors Used</span>
+                <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block">
+                  Top Colors Used
+                </span>
                 <div className="space-y-1.5">
                   {stats.colorCounts.map(({ color, count, pct }) => (
-                    <div key={color} className="flex items-center justify-between text-xs font-mono">
+                    <div
+                      key={color}
+                      className="flex items-center justify-between text-xs font-mono"
+                    >
                       <div className="flex items-center gap-2">
-                        <span className="h-2.5 w-2.5 rounded-full border border-zinc-700" style={{ backgroundColor: color }} />
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-zinc-700"
+                          style={{ backgroundColor: color }}
+                        />
                         <span className="text-zinc-400">{color}</span>
                       </div>
-                      <span className="text-zinc-500">{count} px ({pct}%)</span>
+                      <span className="text-zinc-500">
+                        {count} px ({pct}%)
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -825,9 +886,11 @@ export default function Canvas() {
             <div className="flex-1 flex flex-col min-h-0 space-y-3">
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4 text-indigo-400" />
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Your paint logs</span>
+                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                  Your paint logs
+                </span>
               </div>
-              
+
               <div className="flex-1 overflow-y-auto border border-zinc-800/50 bg-zinc-950/40 rounded-xl p-3 min-h-36 max-h-56 space-y-2 font-mono scrollbar-thin">
                 {paintHistory.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-zinc-600 text-xs italic">
@@ -835,9 +898,14 @@ export default function Canvas() {
                   </div>
                 ) : (
                   paintHistory.map((log, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11px] border-b border-zinc-900/60 pb-1 last:border-b-0">
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between text-[11px] border-b border-zinc-900/60 pb-1 last:border-b-0"
+                    >
                       <span className="text-zinc-500">{log.time}</span>
-                      <span className="text-zinc-300">({log.x}, {log.y})</span>
+                      <span className="text-zinc-300">
+                        ({log.x}, {log.y})
+                      </span>
                       <span
                         className="font-semibold px-1 rounded text-[10px]"
                         style={{ color: log.color }}
@@ -856,13 +924,36 @@ export default function Canvas() {
                 <Info className="h-3 w-3 text-indigo-400" />
                 <span>Quick Hotkeys</span>
               </div>
-              <div className="flex justify-between"><span>Pen / Brush</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">B</kbd></div>
-              <div className="flex justify-between"><span>Eraser</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">E</kbd></div>
-              <div className="flex justify-between"><span>Pipette</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">I</kbd></div>
-              <div className="flex justify-between"><span>Hand / Pan</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">H</kbd></div>
-              <div className="flex justify-between"><span>Hold Space</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">Pan Drag</kbd></div>
-              <div className="flex justify-between"><span>Toggle Grid</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">G</kbd></div>
-              <div className="flex justify-between"><span>Reset Zoom</span><kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">R</kbd></div>
+              <div className="flex justify-between">
+                <span>Pen / Brush</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">B</kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Eraser</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">E</kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Pipette</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">I</kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Hand / Pan</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">H</kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Hold Space</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">
+                  Pan Drag
+                </kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Toggle Grid</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">G</kbd>
+              </div>
+              <div className="flex justify-between">
+                <span>Reset Zoom</span>
+                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">R</kbd>
+              </div>
             </div>
           </div>
         </aside>
@@ -886,11 +977,14 @@ export default function Canvas() {
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-950/50 border border-red-900/50">
                 <Trash2 className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-bold text-zinc-100">Reset Canvas?</h3>
+              <h3 className="text-base font-bold text-zinc-100">
+                Reset Canvas?
+              </h3>
             </div>
-            
+
             <p className="text-xs text-zinc-400 leading-relaxed">
-              This action will reset all 2,500 pixels back to the default black canvas. All custom designs will be cleared. This cannot be undone.
+              This action will reset all 2,500 pixels back to the default black
+              canvas. All custom designs will be cleared. This cannot be undone.
             </p>
 
             <div className="flex justify-end gap-2.5 pt-2">
