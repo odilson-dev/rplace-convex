@@ -61,8 +61,14 @@ export default function Canvas() {
   const clearCanvas = useMutation(api.canvas.clearCanvas);
   const ensureCanvas = useMutation(api.canvas.ensureCanvas);
 
-  // Canvas state
-  const [localPixels, setLocalPixels] = useState<string[] | null>(null);
+  // Canvas state — optimistic updates while drawing, otherwise derive from server
+  const [optimisticPixels, setOptimisticPixels] = useState<string[] | null>(
+    null,
+  );
+  const localPixels = useMemo(
+    () => optimisticPixels ?? canvasData?.pixels ?? null,
+    [optimisticPixels, canvasData?.pixels],
+  );
   const [selectedColor, setSelectedColor] = useState<string>("#ef4444");
   const [activeTool, setActiveTool] = useState<
     "pen" | "eraser" | "picker" | "hand"
@@ -97,13 +103,6 @@ export default function Canvas() {
   useEffect(() => {
     ensureCanvas();
   }, [ensureCanvas]);
-
-  // Sync server pixels with local state when not drawing
-  useEffect(() => {
-    if (canvasData && !isDrawing) {
-      setLocalPixels(canvasData.pixels);
-    }
-  }, [canvasData, isDrawing]);
 
   // Keyboard listeners for space-drag and hotkeys
   useEffect(() => {
@@ -200,7 +199,7 @@ export default function Canvas() {
     const counts: Record<string, number> = {};
     let totalPainted = 0;
 
-    localPixels.forEach((color) => {
+    localPixels.forEach((color: string) => {
       const lowerColor = color.toLowerCase();
       // Assume #000000 is default background (unpainted)
       if (lowerColor !== "#000000") {
@@ -288,9 +287,12 @@ export default function Canvas() {
 
       // Drawing modes (Pen or Eraser)
       if (localPixels[index] !== color) {
-        const updated = [...localPixels];
-        updated[index] = color;
-        setLocalPixels(updated);
+        setOptimisticPixels((prev) => {
+          const base = prev ?? localPixels;
+          const updated = [...base];
+          updated[index] = color;
+          return updated;
+        });
 
         // Call the mutation to update database
         paintPixel({ index, color });
@@ -357,6 +359,7 @@ export default function Canvas() {
   const handleMouseUp = () => {
     setIsPanning(false);
     setIsDrawing(false);
+    setOptimisticPixels(null);
   };
 
   // Handle Touch interactions (Mobile)
@@ -390,6 +393,7 @@ export default function Canvas() {
   const handleTouchEnd = () => {
     setIsPanning(false);
     setIsDrawing(false);
+    setOptimisticPixels(null);
   };
 
   // Clear Canvas handler
@@ -470,7 +474,7 @@ export default function Canvas() {
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 font-sans antialiased select-none">
       {/* Background Neon Grid Decoration */}
       <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_85%_85%_at_50%_15%,rgba(99,102,241,0.12),rgba(0,0,0,0))]" />
-      <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_50%,#000_70%,transparent_100%)] opacity-[0.25]" />
+      <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)] bg-size-[4rem_4rem] mask-[radial-gradient(ellipse_70%_60%_at_50%_50%,#000_70%,transparent_100%)]" />
 
       {/* Modern Glassmorphism Header */}
       <header className="flex h-16 items-center justify-between border-b border-zinc-800 bg-zinc-900/60 px-6 backdrop-blur-md z-10">
@@ -479,14 +483,14 @@ export default function Canvas() {
             <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 shadow-lg shadow-indigo-600/30">
               <Sparkles className="h-4 w-4 text-white" />
             </div>
-            <h1 className="bg-gradient-to-r from-zinc-100 via-indigo-200 to-indigo-400 bg-clip-text text-xl font-bold tracking-tight text-transparent">
+            <h1 className="bg-linear-to-r from-zinc-100 via-indigo-200 to-indigo-400 bg-clip-text text-xl font-bold tracking-tight text-transparent">
               r/place{" "}
               <span className="text-indigo-400 font-medium text-sm px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-1">
                 Convex
               </span>
             </h1>
           </div>
-          <div className="hidden h-5 w-[1px] bg-zinc-800 md:block" />
+          <div className="hidden h-5 w-px bg-zinc-800 md:block" />
           <div className="hidden items-center gap-2 text-xs md:flex">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
@@ -590,7 +594,7 @@ export default function Canvas() {
             </span>
           </button>
 
-          <div className="h-[1px] bg-zinc-800 my-1" />
+          <div className="h-px bg-zinc-800 my-1" />
 
           {/* Grid Toggle */}
           <button
@@ -631,7 +635,7 @@ export default function Canvas() {
             <ZoomIn className="h-4 w-4" />
           </button>
 
-          <div className="h-4 w-[1px] bg-zinc-800 mx-0.5" />
+          <div className="h-4 w-px bg-zinc-800 mx-0.5" />
 
           <button
             onClick={() => {
@@ -793,7 +797,7 @@ export default function Canvas() {
               </div>
             </div>
 
-            <div className="h-[1px] bg-zinc-800/80" />
+            <div className="h-1px bg-zinc-800/80" />
 
             {/* Canvas Statistics Section */}
             <div className="space-y-4">
@@ -880,7 +884,7 @@ export default function Canvas() {
               </div>
             </div>
 
-            <div className="h-[1px] bg-zinc-800/80" />
+            <div className="h-px bg-zinc-800/80" />
 
             {/* Drawing Action History Log */}
             <div className="flex-1 flex flex-col min-h-0 space-y-3">
