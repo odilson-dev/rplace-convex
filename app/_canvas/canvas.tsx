@@ -22,7 +22,13 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CANVAS_SIZE,
+  drawFullCanvas,
+  drawPixelOnCanvas,
+} from "@/app/_canvas/canvas-pixels";
+import { useSessionUserId } from "@/app/_canvas/use-session-user-id";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // Preset colors for the palette (standard pixel art colors)
 const PRESET_COLORS = [
@@ -56,11 +62,11 @@ interface PaintLog {
 
 export default function Canvas() {
   // Convex queries and mutations
+  const sessionUserId = useSessionUserId();
   const canvasData = useQuery(api.canvas.getCanvas);
-  const paintPixel = useMutation(api.canvas.paintPixel);
+  const paintPixels = useMutation(api.canvas.paintPixels);
   const clearCanvas = useMutation(api.canvas.clearCanvas);
   const ensureCanvas = useMutation(api.canvas.ensureCanvas);
-  const placePixel = useMutation(api.canvas.placePixel);
 
   // Canvas state — optimistic updates while drawing, otherwise derive from server
   const [optimisticPixels, setOptimisticPixels] = useState<string[] | null>(
@@ -99,6 +105,10 @@ export default function Canvas() {
   // References
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const pixelsRef = useRef<string[] | null>(null);
+  const pendingChangesRef = useRef<Map<number, string>>(new Map());
+  const lastFlushAtRef = useRef(0);
+  const flushInFlightRef = useRef(false);
 
   // Initialize canvas if it doesn't exist
   useEffect(() => {
@@ -158,34 +168,64 @@ export default function Canvas() {
     };
   }, []);
 
-  // Sync canvas display context with localPixels
   useEffect(() => {
-    if (!localPixels || !canvasRef.current) return;
+    pixelsRef.current = localPixels;
+  }, [localPixels]);
+
+  const flushPendingChanges = useCallback(async () => {
+    if (!sessionUserId || pendingChangesRef.current.size === 0) return;
+    if (flushInFlightRef.current) return;
+
+    const changes = Array.from(pendingChangesRef.current.entries()).map(
+      ([index, color]) => ({ index, color }),
+    );
+    pendingChangesRef.current.clear();
+    flushInFlightRef.current = true;
+    lastFlushAtRef.current = Date.now();
+
+    try {
+      await paintPixels({ userId: sessionUserId, changes });
+    } catch (err) {
+      console.error("Failed to sync pixels:", err);
+      for (const change of changes) {
+        pendingChangesRef.current.set(change.index, change.color);
+      }
+    } finally {
+      flushInFlightRef.current = false;
+    }
+  }, [paintPixels, sessionUserId]);
+
+  // Full redraw from server when idle (avoid repainting entire grid on every stroke pixel)
+  useEffect(() => {
+    if (!canvasData?.pixels || !canvasRef.current) return;
+    if (optimisticPixels || isDrawing) return;
+
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const size = 50;
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = CANVAS_SIZE;
+    canvas.height = CANVAS_SIZE;
+    drawFullCanvas(ctx, canvasData.pixels);
+    pixelsRef.current = canvasData.pixels;
+  }, [canvasData?.pixels, optimisticPixels, isDrawing]);
 
-    const imgData = ctx.createImageData(size, size);
-    for (let i = 0; i < localPixels.length; i++) {
-      const hex = localPixels[i];
-      // Quick parser for hex to rgb
-      const cleanHex = hex.replace("#", "");
-      const r = parseInt(cleanHex.substring(0, 2), 16) || 0;
-      const g = parseInt(cleanHex.substring(2, 4), 16) || 0;
-      const b = parseInt(cleanHex.substring(4, 6), 16) || 0;
-
-      const idx = i * 4;
-      imgData.data[idx] = r;
-      imgData.data[idx + 1] = g;
-      imgData.data[idx + 2] = b;
-      imgData.data[idx + 3] = 255; // opaque alpha
+  // Drop optimistic overlay once the server has caught up
+  useEffect(() => {
+    if (isDrawing || !optimisticPixels || !canvasData?.updatedAt) return;
+    if (canvasData.updatedAt >= lastFlushAtRef.current) {
+      setOptimisticPixels(null);
     }
-    ctx.putImageData(imgData, 0, 0);
-  }, [localPixels]);
+  }, [canvasData?.updatedAt, isDrawing, optimisticPixels]);
+
+  // Flush batched strokes while dragging so collaborators see updates sooner
+  useEffect(() => {
+    if (!isDrawing) return;
+    const interval = window.setInterval(() => {
+      void flushPendingChanges();
+    }, 200);
+    return () => window.clearInterval(interval);
+  }, [isDrawing, flushPendingChanges]);
 
   // Compute statistics about pixel canvas
   const stats = useMemo(() => {
@@ -260,59 +300,75 @@ export default function Canvas() {
     setZoom(newZoom);
   };
 
+  const applyLocalPixel = useCallback(
+    (index: number, color: string, x: number, y: number) => {
+      const base = pixelsRef.current;
+      if (!base || base[index] === color) return;
+
+      const updated = [...base];
+      updated[index] = color;
+      pixelsRef.current = updated;
+      setOptimisticPixels(updated);
+
+      const canvasEl = canvasRef.current;
+      if (canvasEl) {
+        if (canvasEl.width !== CANVAS_SIZE) {
+          canvasEl.width = CANVAS_SIZE;
+          canvasEl.height = CANVAS_SIZE;
+          const setupCtx = canvasEl.getContext("2d");
+          if (setupCtx) drawFullCanvas(setupCtx, updated);
+        } else {
+          const ctx = canvasEl.getContext("2d");
+          if (ctx) drawPixelOnCanvas(ctx, index, color);
+        }
+      }
+
+      pendingChangesRef.current.set(index, color);
+
+      setPaintHistory((prev) => [
+        {
+          x,
+          y,
+          color,
+          time: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }),
+        },
+        ...prev.slice(0, 19),
+      ]);
+    },
+    [],
+  );
+
   // Perform drawing or picking action
   const drawOrPickPixel = (
     clientX: number,
     clientY: number,
     isInitialClick: boolean = false,
   ) => {
-    if (!canvasRef.current || !localPixels) return;
+    const currentPixels = pixelsRef.current;
+    if (!canvasRef.current || !currentPixels) return;
 
     const rect = canvasRef.current.getBoundingClientRect();
     const x = Math.floor((clientX - rect.left) / zoom);
     const y = Math.floor((clientY - rect.top) / zoom);
 
-    if (x >= 0 && x < 50 && y >= 0 && y < 50) {
-      const index = y * 50 + x;
+    if (x >= 0 && x < CANVAS_SIZE && y >= 0 && y < CANVAS_SIZE) {
+      const index = y * CANVAS_SIZE + x;
       const color = activeTool === "eraser" ? "#000000" : selectedColor;
 
-      // Color picking mode
       if (activeTool === "picker") {
         if (isInitialClick) {
-          const picked = localPixels[index];
+          const picked = currentPixels[index];
           setSelectedColor(picked);
           setActiveTool("pen");
         }
         return;
       }
 
-      // Drawing modes (Pen or Eraser)
-      if (localPixels[index] !== color) {
-        setOptimisticPixels((prev) => {
-          const base = prev ?? localPixels;
-          const updated = [...base];
-          updated[index] = color;
-          return updated;
-        });
-
-        // Call the mutation to update database
-        paintPixel({ index, color });
-
-        // Add to drawing log history
-        setPaintHistory((prev) => [
-          {
-            x,
-            y,
-            color,
-            time: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }),
-          },
-          ...prev.slice(0, 19),
-        ]);
-      }
+      applyLocalPixel(index, color, x, y);
     }
   };
 
@@ -349,7 +405,7 @@ export default function Canvas() {
       const rect = canvasRef.current.getBoundingClientRect();
       const x = Math.floor((e.clientX - rect.left) / zoom);
       const y = Math.floor((e.clientY - rect.top) / zoom);
-      if (x >= 0 && x < 50 && y >= 0 && y < 50) {
+      if (x >= 0 && x < CANVAS_SIZE && y >= 0 && y < CANVAS_SIZE) {
         setHoveredCoord({ x, y });
       } else {
         setHoveredCoord(null);
@@ -357,10 +413,14 @@ export default function Canvas() {
     }
   };
 
-  const handleMouseUp = () => {
+  const endStroke = useCallback(() => {
     setIsPanning(false);
     setIsDrawing(false);
-    setOptimisticPixels(null);
+    void flushPendingChanges();
+  }, [flushPendingChanges]);
+
+  const handleMouseUp = () => {
+    endStroke();
   };
 
   // Handle Touch interactions (Mobile)
@@ -392,14 +452,14 @@ export default function Canvas() {
   };
 
   const handleTouchEnd = () => {
-    setIsPanning(false);
-    setIsDrawing(false);
-    setOptimisticPixels(null);
+    endStroke();
   };
 
   // Clear Canvas handler
   const handleClearCanvas = async () => {
     setIsConfirmingClear(false);
+    pendingChangesRef.current.clear();
+    setOptimisticPixels(null);
     try {
       await clearCanvas({ color: "#000000" });
       setPaintHistory([]);
