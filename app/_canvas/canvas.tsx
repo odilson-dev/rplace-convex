@@ -60,6 +60,7 @@ export default function Canvas() {
   const paintPixel = useMutation(api.canvas.paintPixel);
   const clearCanvas = useMutation(api.canvas.clearCanvas);
   const ensureCanvas = useMutation(api.canvas.ensureCanvas);
+  const placePixel = useMutation(api.canvas.placePixel);
 
   // Canvas state — optimistic updates while drawing, otherwise derive from server
   const [optimisticPixels, setOptimisticPixels] = useState<string[] | null>(

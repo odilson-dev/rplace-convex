@@ -75,3 +75,20 @@ export const clearCanvas = mutation({
   },
 });
 
+export const placePixel = mutation({
+  args: {
+    x: v.number(),
+    y: v.number(),
+    color: v.string(),
+    userId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const lastPixel = await ctx.db
+      .query("pixelHistory")
+      .filter((q) => q.eq(q.field("userId"), args.userId))
+      .order("desc")
+      .first();
+
+    console.log(lastPixel);
+  },
+});
