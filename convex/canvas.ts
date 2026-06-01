@@ -1,5 +1,10 @@
 import { v } from "convex/values";
-import { type MutationCtx, mutation, query } from "./_generated/server";
+import {
+  type MutationCtx,
+  type QueryCtx,
+  mutation,
+  query,
+} from "./_generated/server";
 
 const CANVAS_ID = "canvas_main";
 const CANVAS_SIZE = 50;
@@ -10,27 +15,26 @@ const pixelChangeValidator = v.object({
   color: v.string(),
 });
 
+async function findCanvas(ctx: QueryCtx | MutationCtx) {
+  const byId = await ctx.db
+    .query("canvas")
+    .withIndex("by_canvasId", (q) => q.eq("id", CANVAS_ID))
+    .first();
+  if (byId) return byId;
+  return await ctx.db.query("canvas").first();
+}
+
 export const getCanvas = query({
   args: {},
   handler: async (ctx) => {
-    const canvas = await ctx.db
-      .query("canvas")
-      .withIndex("by_canvasId", (q) => q.eq("id", CANVAS_ID))
-      .first();
-    if (!canvas) {
-      return null;
-    }
-    return canvas;
+    return await findCanvas(ctx);
   },
 });
 
 export const ensureCanvas = mutation({
   args: {},
   handler: async (ctx) => {
-    const canvas = await ctx.db
-      .query("canvas")
-      .withIndex("by_canvasId", (q) => q.eq("id", CANVAS_ID))
-      .first();
+    const canvas = await findCanvas(ctx);
     if (!canvas) {
       const pixels = Array(CANVAS_SIZE * CANVAS_SIZE).fill(CANVAS_COLOR);
       const id = await ctx.db.insert("canvas", {
@@ -53,10 +57,7 @@ async function applyPixelChanges(
     return { success: true, applied: 0 };
   }
 
-  const canvas = await ctx.db
-    .query("canvas")
-    .withIndex("by_canvasId", (q) => q.eq("id", CANVAS_ID))
-    .first();
+  const canvas = await findCanvas(ctx);
   if (!canvas) {
     throw new Error("Canvas not found");
   }
@@ -120,10 +121,7 @@ export const clearCanvas = mutation({
     color: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const canvas = await ctx.db
-      .query("canvas")
-      .withIndex("by_canvasId", (q) => q.eq("id", CANVAS_ID))
-      .first();
+    const canvas = await findCanvas(ctx);
     if (!canvas) {
       throw new Error("Canvas not found");
     }

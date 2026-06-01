@@ -3,7 +3,7 @@ import Canvas from "./_canvas/canvas";
 
 export default function Home() {
   return (
-    <main className="h-screen w-screen overflow-hidden">
+    <main className="h-dvh w-full min-w-0 overflow-hidden">
       <Canvas />
     </main>
   );
