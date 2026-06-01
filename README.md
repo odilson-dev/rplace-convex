@@ -4,8 +4,6 @@
 
 **Live demo:** [rplace-convex-lime.vercel.app](https://rplace-convex-lime.vercel.app/) · **Source:** [github.com/odilson-dev/rplace-convex](https://github.com/odilson-dev/rplace-convex)
 
-> Ready-made copy for LinkedIn, Twitter, resume, and portfolio is in [`docs/PROMO.md`](docs/PROMO.md).
-
 A real-time, collaborative pixel canvas inspired by [Reddit’s r/place](https://www.reddit.com/r/place/). Multiple people can paint on the same 50×50 grid at once; every stroke is stored in the backend and pushed live to all connected browsers.
 
 The app is a **Next.js** frontend with a **[Convex](https://convex.dev)** backend. Convex is not an optional add-on here—it is the system that makes shared state, live updates, and durable writes possible without you running a separate API server, WebSocket layer, or database sync code.
