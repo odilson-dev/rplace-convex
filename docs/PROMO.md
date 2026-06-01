@@ -1,11 +1,9 @@
 # Promotional copy — social, resume & portfolio
 
-Replace `YOUR_LIVE_URL` with your production URL (e.g. Vercel) before posting.
-
-| Link | URL |
-|------|-----|
-| **Repository** | https://github.com/odilson-dev/rpkace-convex |
-| **Live demo** | `YOUR_LIVE_URL` |
+| Link           | URL                                          |
+| -------------- | -------------------------------------------- |
+| **Repository** | https://github.com/odilson-dev/rplace-convex |
+| **Live demo**  | https://rplace-convex-lime.vercel.app/       |
 
 ---
 
@@ -23,12 +21,12 @@ I built a live collaborative pixel canvas inspired by Reddit’s r/place — but
 → Shared canvas state in the database  
 → Real-time updates via reactive queries (`useQuery`)  
 → Batched mutations with optimistic UI on the client  
-→ Pixel placement history for auditing  
+→ Pixel placement history for auditing
 
-If you’ve wondered what Convex is *for*, this project is a concrete answer: real-time multiplayer state with very little glue code.
+If you’ve wondered what Convex is _for_, this project is a concrete answer: real-time multiplayer state with very little glue code.
 
-Try it live: YOUR_LIVE_URL  
-Code on GitHub: https://github.com/odilson-dev/rpkace-convex
+Try it live: https://rplace-convex-lime.vercel.app/  
+Code on GitHub: https://github.com/odilson-dev/rplace-convex
 
 Open to feedback and contributions. What would you add next — auth, cooldowns, or a bigger canvas?
 
@@ -42,8 +40,8 @@ Shipped **r/place × Convex** — a real-time collaborative pixel canvas.
 
 Paint on a shared 50×50 grid with live sync powered by Convex (queries + mutations, no custom WebSocket layer). Built with Next.js, React 19, and TypeScript.
 
-Live: YOUR_LIVE_URL  
-Repo: https://github.com/odilson-dev/rpkace-convex
+Live: https://rplace-convex-lime.vercel.app/  
+Repo: https://github.com/odilson-dev/rplace-convex
 
 #webdev #convex #nextjs #react
 
@@ -57,17 +55,17 @@ Built r/place × Convex — a live collaborative pixel canvas.
 
 50×50 grid, instant sync via @convex dev, optimistic UI, Next.js + React 19.
 
-YOUR_LIVE_URL
+https://rplace-convex-lime.vercel.app/
 
 **Reply tweet (repo)**
 
-Source & docs: https://github.com/odilson-dev/rpkace-convex
+Source & docs: https://github.com/odilson-dev/rplace-convex
 
 ---
 
 **Thread (optional)**
 
-**1/** I wanted a small project that shows *why* Convex exists — not slides, a real app.
+**1/** I wanted a small project that shows _why_ Convex exists — not slides, a real app.
 
 r/place × Convex: multiplayer pixel canvas, open source.
 
@@ -77,8 +75,8 @@ r/place × Convex: multiplayer pixel canvas, open source.
 
 **4/** Also: optimistic painting, pixel history table, export PNG, dark mode, zoom/pan tools.
 
-**5/** Try it → YOUR_LIVE_URL  
-Star / fork → https://github.com/odilson-dev/rpkace-convex
+**5/** Try it → https://rplace-convex-lime.vercel.app/  
+Star / fork → https://github.com/odilson-dev/rplace-convex
 
 ---
 
@@ -134,10 +132,10 @@ Next.js · React · Convex · TypeScript · Tailwind CSS
 
 ### Call-to-action buttons
 
-| Label | URL |
-|-------|-----|
-| View live | `YOUR_LIVE_URL` |
-| View source | https://github.com/odilson-dev/rpkace-convex |
+| Label       | URL                                          |
+| ----------- | -------------------------------------------- |
+| View live   | `https://rplace-convex-lime.vercel.app/`     |
+| View source | https://github.com/odilson-dev/rplace-convex |
 
 ### Meta (SEO / Open Graph — if your portfolio supports per-project fields)
 
@@ -149,8 +147,8 @@ Next.js · React · Convex · TypeScript · Tailwind CSS
 
 ## Image assets
 
-| File | Use |
-|------|-----|
+| File                                        | Use                                                                  |
+| ------------------------------------------- | -------------------------------------------------------------------- |
 | [`docs/project-hero.png`](project-hero.png) | README header, LinkedIn article cover, portfolio thumbnail, OG image |
 
 **Tip:** On LinkedIn, upload the hero image as the post image (not only a link preview) for better reach.

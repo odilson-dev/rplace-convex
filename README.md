@@ -2,9 +2,9 @@
 
 # r/place — Convex Live Canvas
 
-**Live demo:** _[add your URL after deploy]_ · **Source:** [github.com/odilson-dev/rpkace-convex](https://github.com/odilson-dev/rpkace-convex)
+**Live demo:** [rplace-convex-lime.vercel.app](https://rplace-convex-lime.vercel.app/) · **Source:** [github.com/odilson-dev/rplace-convex](https://github.com/odilson-dev/rplace-convex)
 
-> Replace the live demo link above once deployed. Ready-made copy for LinkedIn, Twitter, resume, and portfolio is in [`docs/PROMO.md`](docs/PROMO.md).
+> Ready-made copy for LinkedIn, Twitter, resume, and portfolio is in [`docs/PROMO.md`](docs/PROMO.md).
 
 A real-time, collaborative pixel canvas inspired by [Reddit’s r/place](https://www.reddit.com/r/place/). Multiple people can paint on the same 50×50 grid at once; every stroke is stored in the backend and pushed live to all connected browsers.
 
@@ -22,12 +22,12 @@ Collaborative canvases need three things at once:
 
 Convex provides all of this in one platform:
 
-| Concern | How this repo uses Convex |
-|--------|---------------------------|
-| **Database** | The `canvas` table holds the full pixel array; `pixelHistory` records who placed which pixel and when. |
-| **Backend logic** | Queries and mutations in [`convex/canvas.ts`](convex/canvas.ts) validate input, update pixels, and append history. |
-| **Real-time sync** | The React client subscribes with `useQuery(api.canvas.getCanvas)`—no manual polling or Socket.io setup. |
-| **Type safety** | Generated types in `convex/_generated/` keep the frontend and backend aligned. |
+| Concern            | How this repo uses Convex                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| **Database**       | The `canvas` table holds the full pixel array; `pixelHistory` records who placed which pixel and when.             |
+| **Backend logic**  | Queries and mutations in [`convex/canvas.ts`](convex/canvas.ts) validate input, update pixels, and append history. |
+| **Real-time sync** | The React client subscribes with `useQuery(api.canvas.getCanvas)`—no manual polling or Socket.io setup.            |
+| **Type safety**    | Generated types in `convex/_generated/` keep the frontend and backend aligned.                                     |
 
 ### Data flow (simplified)
 
@@ -75,15 +75,15 @@ Session identity is a stable anonymous ID in `localStorage` ([`app/_canvas/use-s
 ### 1. Clone the repository
 
 ```bash
-git clone git@github.com:odilson-dev/rpkace-convex.git
-cd rpkace-convex
+git clone git@github.com:odilson-dev/rplace-convex.git
+cd rplace-convex
 ```
 
 If you use HTTPS:
 
 ```bash
-git clone https://github.com/odilson-dev/rpkace-convex.git
-cd rpkace-convex
+git clone https://github.com/odilson-dev/rplace-convex.git
+cd rplace-convex
 ```
 
 ### 2. Install dependencies
@@ -171,7 +171,7 @@ Contributions are welcome. A typical workflow:
 3. **Set up locally** (install deps, run `npx convex dev` + `pnpm dev`).
 4. **Make your changes** — keep Convex and frontend types in sync; run `npx convex dev` so codegen stays updated.
 5. **Lint**: `pnpm lint`.
-6. **Commit** with a clear message describing *why* you changed something.
+6. **Commit** with a clear message describing _why_ you changed something.
 7. **Open a pull request** against the default branch with a short summary and how you tested (e.g. two browser windows painting at once).
 
 ### Guidelines for Convex changes
@@ -190,13 +190,13 @@ Open a GitHub issue with steps to reproduce, your OS/browser, and whether `conve
 
 ## Scripts
 
-| Command | Description |
-|---------|-------------|
-| `pnpm dev` | Next.js development server |
+| Command               | Description                     |
+| --------------------- | ------------------------------- |
+| `pnpm dev`            | Next.js development server      |
 | `pnpm run dev:convex` | Convex dev deployment + codegen |
-| `pnpm build` | Production Next.js build |
-| `pnpm start` | Run production Next.js server |
-| `pnpm lint` | ESLint |
+| `pnpm build`          | Production Next.js build        |
+| `pnpm start`          | Run production Next.js server   |
+| `pnpm lint`           | ESLint                          |
 
 ---
 
