@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  CANVAS_SIZE,
+  drawFullCanvas,
+  drawPixelOnCanvas,
+} from "@/app/_canvas/canvas-pixels";
+import { useSessionUserId } from "@/app/_canvas/use-session-user-id";
+import { useTheme } from "@/app/_canvas/use-theme";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -25,13 +32,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import {
-  CANVAS_SIZE,
-  drawFullCanvas,
-  drawPixelOnCanvas,
-} from "@/app/_canvas/canvas-pixels";
-import { useSessionUserId } from "@/app/_canvas/use-session-user-id";
-import { useTheme } from "@/app/_canvas/use-theme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // Preset colors for the palette (standard pixel art colors)
@@ -519,9 +519,7 @@ export default function Canvas() {
     link.click();
   };
 
-  const sessionLabel = sessionUserId
-    ? `${sessionUserId.slice(0, 8)}…`
-    : "…";
+  const sessionLabel = sessionUserId ? `${sessionUserId.slice(0, 8)}…` : "…";
 
   const gridLineColor =
     theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.1)";
@@ -545,8 +543,8 @@ export default function Canvas() {
             </p>
             {!process.env.NEXT_PUBLIC_CONVEX_URL && (
               <p className="text-sm text-amber-400/90 mt-2">
-                Missing NEXT_PUBLIC_CONVEX_URL — copy .env.local from the project
-                or run npx convex dev once.
+                Missing NEXT_PUBLIC_CONVEX_URL — copy .env.local from the
+                project or run npx convex dev once.
               </p>
             )}
           </div>
@@ -616,7 +614,7 @@ export default function Canvas() {
           <button
             type="button"
             onClick={() => setIsSidebarOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 lg:hidden dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            className="flex h-9 w-9  items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 lg:hidden dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
             title="Color palette & stats"
             aria-label="Open palette and stats"
           >
@@ -626,8 +624,10 @@ export default function Canvas() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            title={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
             aria-label="Toggle light and dark mode"
           >
             {theme === "dark" ? (
@@ -640,7 +640,7 @@ export default function Canvas() {
           <button
             type="button"
             onClick={exportCanvas}
-            className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-100 px-2 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-200 sm:px-3 dark:border-zinc-700/60 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+            className="flex items-center gap-2 cursor-pointer rounded-lg border border-zinc-200 bg-zinc-100 px-2 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-200 sm:px-3 dark:border-zinc-700/60 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
             title="Download sharp png export"
           >
             <Download className="h-3.5 w-3.5" />
@@ -650,7 +650,7 @@ export default function Canvas() {
           <button
             type="button"
             onClick={() => setIsConfirmingClear(true)}
-            className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 sm:px-3 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300"
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 sm:px-3 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300"
             title="Reset all pixels to black"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -1041,7 +1041,9 @@ export default function Canvas() {
                           className="h-2.5 w-2.5 rounded-full border border-zinc-700"
                           style={{ backgroundColor: color }}
                         />
-                        <span className="text-zinc-600 dark:text-zinc-400">{color}</span>
+                        <span className="text-zinc-600 dark:text-zinc-400">
+                          {color}
+                        </span>
                       </div>
                       <span className="text-zinc-500 dark:text-zinc-500">
                         {count} px ({pct}%)
@@ -1098,19 +1100,27 @@ export default function Canvas() {
               </div>
               <div className="flex justify-between">
                 <span>Pen / Brush</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">B</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  B
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Eraser</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">E</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  E
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Pipette</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">I</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  I
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Hand / Pan</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">H</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  H
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Hold Space</span>
@@ -1120,11 +1130,15 @@ export default function Canvas() {
               </div>
               <div className="flex justify-between">
                 <span>Toggle Grid</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">G</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  G
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Reset Zoom</span>
-                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">R</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  R
+                </kbd>
               </div>
             </div>
           </div>
