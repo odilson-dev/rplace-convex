@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  CANVAS_SIZE,
+  drawFullCanvas,
+  drawPixelOnCanvas,
+} from "@/app/_canvas/canvas-pixels";
+import { useSessionUserId } from "@/app/_canvas/use-session-user-id";
+import { useTheme } from "@/app/_canvas/use-theme";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -14,15 +21,18 @@ import {
   History,
   Info,
   Maximize,
+  Moon,
   MousePointer,
   Paintbrush,
+  Palette,
   Pipette,
   Sparkles,
+  Sun,
   Trash2,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // Preset colors for the palette (standard pixel art colors)
 const PRESET_COLORS = [
@@ -56,8 +66,9 @@ interface PaintLog {
 
 export default function Canvas() {
   // Convex queries and mutations
+  const sessionUserId = useSessionUserId();
   const canvasData = useQuery(api.canvas.getCanvas);
-  const paintPixel = useMutation(api.canvas.paintPixel);
+  const paintPixels = useMutation(api.canvas.paintPixels);
   const clearCanvas = useMutation(api.canvas.clearCanvas);
   const ensureCanvas = useMutation(api.canvas.ensureCanvas);
 
@@ -93,16 +104,31 @@ export default function Canvas() {
   } | null>(null);
   const [paintHistory, setPaintHistory] = useState<PaintLog[]>([]);
   const [isConfirmingClear, setIsConfirmingClear] = useState<boolean>(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const { theme, toggleTheme } = useTheme();
 
   // References
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const pixelsRef = useRef<string[] | null>(null);
+  const pendingChangesRef = useRef<Map<number, string>>(new Map());
+  const lastFlushAtRef = useRef(0);
+  const flushInFlightRef = useRef(false);
 
   // Initialize canvas if it doesn't exist
   useEffect(() => {
     ensureCanvas();
   }, [ensureCanvas]);
+
+  // Open sidebar by default on large screens; drawer on mobile
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsSidebarOpen(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   // Keyboard listeners for space-drag and hotkeys
   useEffect(() => {
@@ -157,34 +183,66 @@ export default function Canvas() {
     };
   }, []);
 
-  // Sync canvas display context with localPixels
   useEffect(() => {
-    if (!localPixels || !canvasRef.current) return;
+    pixelsRef.current = localPixels;
+  }, [localPixels]);
+
+  const flushPendingChanges = useCallback(async (): Promise<boolean> => {
+    if (!sessionUserId) {
+      setSyncError("Session not ready — refresh the page.");
+      return false;
+    }
+    if (pendingChangesRef.current.size === 0) return true;
+    if (flushInFlightRef.current) return false;
+
+    const changes = Array.from(pendingChangesRef.current.entries()).map(
+      ([index, color]) => ({ index, color }),
+    );
+    pendingChangesRef.current.clear();
+    flushInFlightRef.current = true;
+    lastFlushAtRef.current = Date.now();
+
+    try {
+      await paintPixels({ userId: sessionUserId, changes });
+      setSyncError(null);
+      return true;
+    } catch (err) {
+      console.error("Failed to sync pixels:", err);
+      setSyncError(
+        err instanceof Error ? err.message : "Failed to sync with Convex",
+      );
+      for (const change of changes) {
+        pendingChangesRef.current.set(change.index, change.color);
+      }
+      return false;
+    } finally {
+      flushInFlightRef.current = false;
+    }
+  }, [paintPixels, sessionUserId]);
+
+  // Full redraw from server when idle (avoid repainting entire grid on every stroke pixel)
+  useEffect(() => {
+    if (!canvasData?.pixels || !canvasRef.current) return;
+    if (optimisticPixels || isDrawing) return;
+
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const size = 50;
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = CANVAS_SIZE;
+    canvas.height = CANVAS_SIZE;
+    drawFullCanvas(ctx, canvasData.pixels);
+    pixelsRef.current = canvasData.pixels;
+  }, [canvasData?.pixels, optimisticPixels, isDrawing]);
 
-    const imgData = ctx.createImageData(size, size);
-    for (let i = 0; i < localPixels.length; i++) {
-      const hex = localPixels[i];
-      // Quick parser for hex to rgb
-      const cleanHex = hex.replace("#", "");
-      const r = parseInt(cleanHex.substring(0, 2), 16) || 0;
-      const g = parseInt(cleanHex.substring(2, 4), 16) || 0;
-      const b = parseInt(cleanHex.substring(4, 6), 16) || 0;
-
-      const idx = i * 4;
-      imgData.data[idx] = r;
-      imgData.data[idx + 1] = g;
-      imgData.data[idx + 2] = b;
-      imgData.data[idx + 3] = 255; // opaque alpha
-    }
-    ctx.putImageData(imgData, 0, 0);
-  }, [localPixels]);
+  // Flush batched strokes while dragging so collaborators see updates sooner
+  useEffect(() => {
+    if (!isDrawing) return;
+    const interval = window.setInterval(() => {
+      void flushPendingChanges();
+    }, 200);
+    return () => window.clearInterval(interval);
+  }, [isDrawing, flushPendingChanges]);
 
   // Compute statistics about pixel canvas
   const stats = useMemo(() => {
@@ -259,59 +317,75 @@ export default function Canvas() {
     setZoom(newZoom);
   };
 
+  const applyLocalPixel = useCallback(
+    (index: number, color: string, x: number, y: number) => {
+      const base = pixelsRef.current;
+      if (!base || base[index] === color) return;
+
+      const updated = [...base];
+      updated[index] = color;
+      pixelsRef.current = updated;
+      setOptimisticPixels(updated);
+
+      const canvasEl = canvasRef.current;
+      if (canvasEl) {
+        if (canvasEl.width !== CANVAS_SIZE) {
+          canvasEl.width = CANVAS_SIZE;
+          canvasEl.height = CANVAS_SIZE;
+          const setupCtx = canvasEl.getContext("2d");
+          if (setupCtx) drawFullCanvas(setupCtx, updated);
+        } else {
+          const ctx = canvasEl.getContext("2d");
+          if (ctx) drawPixelOnCanvas(ctx, index, color);
+        }
+      }
+
+      pendingChangesRef.current.set(index, color);
+
+      setPaintHistory((prev) => [
+        {
+          x,
+          y,
+          color,
+          time: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          }),
+        },
+        ...prev.slice(0, 19),
+      ]);
+    },
+    [],
+  );
+
   // Perform drawing or picking action
   const drawOrPickPixel = (
     clientX: number,
     clientY: number,
     isInitialClick: boolean = false,
   ) => {
-    if (!canvasRef.current || !localPixels) return;
+    const currentPixels = pixelsRef.current;
+    if (!canvasRef.current || !currentPixels) return;
 
     const rect = canvasRef.current.getBoundingClientRect();
     const x = Math.floor((clientX - rect.left) / zoom);
     const y = Math.floor((clientY - rect.top) / zoom);
 
-    if (x >= 0 && x < 50 && y >= 0 && y < 50) {
-      const index = y * 50 + x;
+    if (x >= 0 && x < CANVAS_SIZE && y >= 0 && y < CANVAS_SIZE) {
+      const index = y * CANVAS_SIZE + x;
       const color = activeTool === "eraser" ? "#000000" : selectedColor;
 
-      // Color picking mode
       if (activeTool === "picker") {
         if (isInitialClick) {
-          const picked = localPixels[index];
+          const picked = currentPixels[index];
           setSelectedColor(picked);
           setActiveTool("pen");
         }
         return;
       }
 
-      // Drawing modes (Pen or Eraser)
-      if (localPixels[index] !== color) {
-        setOptimisticPixels((prev) => {
-          const base = prev ?? localPixels;
-          const updated = [...base];
-          updated[index] = color;
-          return updated;
-        });
-
-        // Call the mutation to update database
-        paintPixel({ index, color });
-
-        // Add to drawing log history
-        setPaintHistory((prev) => [
-          {
-            x,
-            y,
-            color,
-            time: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-            }),
-          },
-          ...prev.slice(0, 19),
-        ]);
-      }
+      applyLocalPixel(index, color, x, y);
     }
   };
 
@@ -348,7 +422,7 @@ export default function Canvas() {
       const rect = canvasRef.current.getBoundingClientRect();
       const x = Math.floor((e.clientX - rect.left) / zoom);
       const y = Math.floor((e.clientY - rect.top) / zoom);
-      if (x >= 0 && x < 50 && y >= 0 && y < 50) {
+      if (x >= 0 && x < CANVAS_SIZE && y >= 0 && y < CANVAS_SIZE) {
         setHoveredCoord({ x, y });
       } else {
         setHoveredCoord(null);
@@ -356,10 +430,15 @@ export default function Canvas() {
     }
   };
 
-  const handleMouseUp = () => {
+  const endStroke = useCallback(async () => {
     setIsPanning(false);
     setIsDrawing(false);
+    await flushPendingChanges();
     setOptimisticPixels(null);
+  }, [flushPendingChanges]);
+
+  const handleMouseUp = () => {
+    endStroke();
   };
 
   // Handle Touch interactions (Mobile)
@@ -391,14 +470,14 @@ export default function Canvas() {
   };
 
   const handleTouchEnd = () => {
-    setIsPanning(false);
-    setIsDrawing(false);
-    setOptimisticPixels(null);
+    endStroke();
   };
 
   // Clear Canvas handler
   const handleClearCanvas = async () => {
     setIsConfirmingClear(false);
+    pendingChangesRef.current.clear();
+    setOptimisticPixels(null);
     try {
       await clearCanvas({ color: "#000000" });
       setPaintHistory([]);
@@ -440,20 +519,34 @@ export default function Canvas() {
     link.click();
   };
 
+  const sessionLabel = sessionUserId ? `${sessionUserId.slice(0, 8)}…` : "…";
+
+  const gridLineColor =
+    theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.1)";
+
   // Loading state overlay
   if (!localPixels) {
+    const isConnecting = canvasData === undefined;
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-zinc-950 text-zinc-100">
-        <div className="relative flex flex-col items-center gap-6">
+      <div className="flex h-dvh w-full flex-col items-center justify-center bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+        <div className="relative flex flex-col items-center gap-6 max-w-md px-6 text-center">
           <div className="absolute -inset-4 rounded-full bg-indigo-500/20 blur-xl animate-pulse" />
           <div className="relative h-16 w-16 animate-spin rounded-full border-4 border-indigo-500/10 border-t-indigo-500" />
           <div className="flex flex-col items-center gap-2">
-            <h2 className="text-xl font-medium text-zinc-200">
-              Synchronizing Matrix
+            <h2 className="text-xl font-medium text-zinc-800 dark:text-zinc-200">
+              {isConnecting ? "Connecting to Convex" : "Waiting for canvas"}
             </h2>
-            <p className="text-sm text-zinc-500">
-              Connecting to Convex database...
+            <p className="text-sm text-zinc-600 dark:text-zinc-500">
+              {isConnecting
+                ? "Start the backend with: npx convex dev"
+                : "Canvas document is being created…"}
             </p>
+            {!process.env.NEXT_PUBLIC_CONVEX_URL && (
+              <p className="text-sm text-amber-400/90 mt-2">
+                Missing NEXT_PUBLIC_CONVEX_URL — copy .env.local from the
+                project or run npx convex dev once.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -471,77 +564,131 @@ export default function Canvas() {
           : "cursor-crosshair";
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 font-sans antialiased select-none">
-      {/* Background Neon Grid Decoration */}
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_85%_85%_at_50%_15%,rgba(99,102,241,0.12),rgba(0,0,0,0))]" />
-      <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)] bg-size-[4rem_4rem] mask-[radial-gradient(ellipse_70%_60%_at_50%_50%,#000_70%,transparent_100%)]" />
+    <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-zinc-50 text-zinc-900 font-sans antialiased select-none dark:bg-zinc-950 dark:text-zinc-100">
+      {/* Background grid decoration */}
+      <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_85%_85%_at_50%_15%,rgba(99,102,241,0.14),rgba(0,0,0,0))] dark:bg-[radial-gradient(ellipse_85%_85%_at_50%_15%,rgba(99,102,241,0.12),rgba(0,0,0,0))]" />
+      <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,#e4e4e7_1px,transparent_1px),linear-gradient(to_bottom,#e4e4e7_1px,transparent_1px)] bg-size-[4rem_4rem] mask-[radial-gradient(ellipse_70%_60%_at_50%_50%,#000_70%,transparent_100%)] dark:bg-[linear-gradient(to_right,#1f2937_1px,transparent_1px),linear-gradient(to_bottom,#1f2937_1px,transparent_1px)]" />
 
-      {/* Modern Glassmorphism Header */}
-      <header className="flex h-16 items-center justify-between border-b border-zinc-800 bg-zinc-900/60 px-6 backdrop-blur-md z-10">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 shadow-lg shadow-indigo-600/30">
+      {syncError && (
+        <div className="absolute top-14 sm:top-16 left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-xs text-red-800 shadow-lg dark:border-red-900/60 dark:bg-red-950/90 dark:text-red-200">
+          {syncError}
+        </div>
+      )}
+
+      {/* Header */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white/80 px-3 backdrop-blur-md z-20 sm:h-16 sm:px-4 lg:px-6 dark:border-zinc-800 dark:bg-zinc-900/60">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 shadow-lg shadow-indigo-600/30">
               <Sparkles className="h-4 w-4 text-white" />
             </div>
-            <h1 className="bg-linear-to-r from-zinc-100 via-indigo-200 to-indigo-400 bg-clip-text text-xl font-bold tracking-tight text-transparent">
+            <h1 className="truncate bg-linear-to-r from-zinc-900 via-indigo-700 to-indigo-500 bg-clip-text text-base font-bold tracking-tight text-transparent sm:text-xl dark:from-zinc-100 dark:via-indigo-200 dark:to-indigo-400">
               r/place{" "}
-              <span className="text-indigo-400 font-medium text-sm px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-1">
+              <span className="text-indigo-600 font-medium text-xs px-1 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-0.5 sm:text-sm sm:px-1.5 sm:py-0.5 sm:ml-1 dark:text-indigo-400">
                 Convex
               </span>
             </h1>
           </div>
-          <div className="hidden h-5 w-px bg-zinc-800 md:block" />
+          <div className="hidden h-5 w-px bg-zinc-300 md:block dark:bg-zinc-800" />
           <div className="hidden items-center gap-2 text-xs md:flex">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
             </span>
-            <span className="text-zinc-400">Live Workspace Synchronized</span>
+            <span className="text-zinc-600 dark:text-zinc-400">
+              {syncError ? "Sync error" : "Live · batched sync"}
+            </span>
+          </div>
+          <div className="hidden items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-100/80 px-2 py-1 font-mono text-[10px] text-zinc-600 lg:flex dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-600">session</span>
+            <span
+              className="text-indigo-600 dark:text-indigo-300"
+              title={sessionUserId ?? undefined}
+            >
+              {sessionLabel}
+            </span>
           </div>
         </div>
 
-        {/* Global Toolbar buttons */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
-            onClick={exportCanvas}
-            className="flex items-center gap-2 rounded-lg bg-zinc-800/80 px-3 py-1.5 text-xs font-semibold text-zinc-200 border border-zinc-700/60 hover:bg-zinc-700 hover:text-white transition-all cursor-pointer shadow-md"
-            title="Download sharp png export"
+            type="button"
+            onClick={() => setIsSidebarOpen(true)}
+            className="flex h-9 w-9  items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 lg:hidden dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            title="Color palette & stats"
+            aria-label="Open palette and stats"
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export PNG</span>
+            <Palette className="h-4 w-4" />
           </button>
 
           <button
+            type="button"
+            onClick={toggleTheme}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700"
+            title={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            aria-label="Toggle light and dark mode"
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={exportCanvas}
+            className="flex items-center gap-2 cursor-pointer rounded-lg border border-zinc-200 bg-zinc-100 px-2 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-200 sm:px-3 dark:border-zinc-700/60 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+            title="Download sharp png export"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Export PNG</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsConfirmingClear(true)}
-            className="flex items-center gap-2 rounded-lg bg-red-950/40 px-3 py-1.5 text-xs font-semibold text-red-400 border border-red-900/40 hover:bg-red-900/30 hover:text-red-300 transition-all cursor-pointer shadow-md"
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100 sm:px-3 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300"
             title="Reset all pixels to black"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span>Clear Grid</span>
+            <span className="hidden sm:inline">Clear Grid</span>
           </button>
         </div>
       </header>
 
       {/* Main Workspace Frame */}
-      <div className="relative flex flex-1 overflow-hidden">
-        {/* Left Floating Tools Tray */}
-        <div className="absolute left-6 top-1/2 -translate-y-1/2 flex flex-col gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-2.5 shadow-2xl backdrop-blur-md z-10 transition-all">
-          <div className="text-[10px] font-bold text-zinc-500 tracking-wider text-center pb-1 border-b border-zinc-800">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Mobile drawer backdrop */}
+        {isSidebarOpen && (
+          <button
+            type="button"
+            className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+            aria-label="Close sidebar"
+            onClick={() => setIsSidebarOpen(false)}
+          />
+        )}
+
+        {/* Tools tray — bottom bar on mobile, left rail on desktop */}
+        <div className="absolute bottom-[4.5rem] left-1/2 z-10 flex -translate-x-1/2 flex-row gap-1 rounded-2xl border border-zinc-200 bg-white/90 p-1.5 shadow-2xl backdrop-blur-md sm:bottom-20 md:left-6 md:top-1/2 md:bottom-auto md:flex-col md:gap-2 md:p-2.5 md:-translate-y-1/2 md:translate-x-0 dark:border-zinc-800 dark:bg-zinc-900/80">
+          <div className="hidden text-[10px] font-bold text-zinc-500 tracking-wider text-center pb-1 border-b border-zinc-200 md:block dark:border-zinc-800">
             TOOLS
           </div>
 
           {/* Pen / Brush */}
           <button
             onClick={() => setActiveTool("pen")}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
               activeTool === "pen"
                 ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/35 border border-indigo-500/40"
-                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                : "text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             }`}
             title="Pen Tool (B / P)"
           >
             <Paintbrush className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-100 px-2 py-1 text-[10px] text-zinc-700 border border-zinc-200 whitespace-nowrap shadow-md dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               Pen (B)
             </span>
           </button>
@@ -549,15 +696,15 @@ export default function Canvas() {
           {/* Eraser */}
           <button
             onClick={() => setActiveTool("eraser")}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
               activeTool === "eraser"
                 ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/35 border border-indigo-500/40"
-                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                : "text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             }`}
             title="Eraser (E)"
           >
             <Eraser className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-100 px-2 py-1 text-[10px] text-zinc-700 border border-zinc-200 whitespace-nowrap shadow-md dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               Eraser (E)
             </span>
           </button>
@@ -565,15 +712,15 @@ export default function Canvas() {
           {/* Color Picker */}
           <button
             onClick={() => setActiveTool("picker")}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
               activeTool === "picker"
                 ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/35 border border-indigo-500/40"
-                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                : "text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             }`}
             title="Eye Dropper (I)"
           >
             <Pipette className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-100 px-2 py-1 text-[10px] text-zinc-700 border border-zinc-200 whitespace-nowrap shadow-md dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               Pipette (I)
             </span>
           </button>
@@ -581,68 +728,69 @@ export default function Canvas() {
           {/* Pan Tool */}
           <button
             onClick={() => setActiveTool("hand")}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
               activeTool === "hand"
                 ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/35 border border-indigo-500/40"
-                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                : "text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             }`}
             title="Hand Tool / Pan (H)"
           >
             <Hand className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-100 px-2 py-1 text-[10px] text-zinc-700 border border-zinc-200 whitespace-nowrap shadow-md dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               Pan (H)
             </span>
           </button>
 
-          <div className="h-px bg-zinc-800 my-1" />
+          <div className="hidden h-px bg-zinc-200 my-1 md:block dark:bg-zinc-800" />
+          <div className="h-4 w-px bg-zinc-200 md:hidden dark:bg-zinc-800" />
 
           {/* Grid Toggle */}
           <button
             onClick={() => setShowGrid((prev) => !prev)}
-            className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl transition-all relative group cursor-pointer ${
               showGrid
-                ? "bg-zinc-800 text-indigo-400 border border-zinc-700"
-                : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
+                ? "bg-zinc-200 text-indigo-600 border border-zinc-300 dark:bg-zinc-800 dark:text-indigo-400 dark:border-zinc-700"
+                : "text-zinc-500 hover:bg-zinc-200 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
             }`}
             title="Toggle Grid Overlay (G)"
           >
             <Grid className="h-5 w-5" />
-            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-800 px-2 py-1 text-[10px] text-zinc-300 border border-zinc-700 whitespace-nowrap shadow-md">
+            <span className="absolute left-14 hidden group-hover:block rounded bg-zinc-100 px-2 py-1 text-[10px] text-zinc-700 border border-zinc-200 whitespace-nowrap shadow-md dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700">
               Grid lines (G)
             </span>
           </button>
         </div>
 
-        {/* Floating Zoom controls container at the bottom center */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/80 p-1.5 shadow-2xl backdrop-blur-md z-10">
+        {/* Zoom controls */}
+        <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200 bg-white/90 p-1.5 shadow-2xl backdrop-blur-md sm:bottom-6 dark:border-zinc-800 dark:bg-zinc-900/80">
           <button
             onClick={() => setZoom((z) => Math.max(z / 1.15, 2))}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-white transition-all cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 transition-all cursor-pointer dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
             title="Zoom Out"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
 
-          <div className="px-3 text-xs font-semibold text-zinc-300 min-w-16 text-center">
+          <div className="px-3 text-xs font-semibold text-zinc-700 min-w-14 text-center sm:min-w-16 dark:text-zinc-300">
             {Math.round(zoom * 10)}%
           </div>
 
           <button
             onClick={() => setZoom((z) => Math.min(z * 1.15, 35))}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-white transition-all cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 transition-all cursor-pointer dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
             title="Zoom In"
           >
             <ZoomIn className="h-4 w-4" />
           </button>
 
-          <div className="h-4 w-px bg-zinc-800 mx-0.5" />
+          <div className="h-4 w-px bg-zinc-200 mx-0.5 dark:bg-zinc-800" />
 
           <button
             onClick={() => {
               setZoom(10);
               setPan({ x: 0, y: 0 });
             }}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-white transition-all cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 transition-all cursor-pointer dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
             title="Reset Zoom & Position (R)"
           >
             <Maximize className="h-4 w-4" />
@@ -664,7 +812,7 @@ export default function Canvas() {
         >
           {/* Canvas Wrapper holding both the canvas and the grid overlay */}
           <div
-            className="relative shadow-2xl border-4 border-zinc-950 bg-zinc-900 overflow-hidden"
+            className="relative shadow-2xl border-4 border-zinc-300 bg-zinc-200 overflow-hidden dark:border-zinc-950 dark:bg-zinc-900"
             style={{
               width: 50 * zoom,
               height: 50 * zoom,
@@ -688,8 +836,8 @@ export default function Canvas() {
               <div
                 className="absolute inset-0 pointer-events-none"
                 style={{
-                  backgroundImage: `linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px),
-                                    linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)`,
+                  backgroundImage: `linear-gradient(to right, ${gridLineColor} 1px, transparent 1px),
+                                    linear-gradient(to bottom, ${gridLineColor} 1px, transparent 1px)`,
                   backgroundSize: `${zoom}px ${zoom}px`,
                 }}
               />
@@ -698,39 +846,59 @@ export default function Canvas() {
 
           {/* Floating Coords/Hover indicators */}
           {hoveredCoord && (
-            <div className="absolute top-6 left-6 rounded-lg bg-zinc-900/90 border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 font-mono shadow-md backdrop-blur flex items-center gap-2">
-              <MousePointer className="h-3 w-3 text-indigo-400" />
+            <div className="absolute top-3 left-3 max-sm:right-3 max-sm:left-auto rounded-lg border border-zinc-200 bg-white/90 px-2.5 py-1 text-[10px] text-zinc-700 font-mono shadow-md backdrop-blur flex items-center gap-2 sm:top-6 sm:left-6 sm:px-3 sm:py-1.5 sm:text-xs dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-300">
+              <MousePointer className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
               <span>
-                X: <strong className="text-white">{hoveredCoord.x}</strong>, Y:{" "}
-                <strong className="text-white">{hoveredCoord.y}</strong>
+                X:{" "}
+                <strong className="text-zinc-900 dark:text-white">
+                  {hoveredCoord.x}
+                </strong>
+                , Y:{" "}
+                <strong className="text-zinc-900 dark:text-white">
+                  {hoveredCoord.y}
+                </strong>
               </span>
             </div>
           )}
         </div>
 
-        {/* Right Info and Custom Color Palette Sidebar */}
+        {/* Palette & stats sidebar — drawer on mobile, panel on desktop */}
         <aside
-          className={`relative border-l border-zinc-800 bg-zinc-900/60 backdrop-blur-md transition-all duration-300 z-10 flex flex-col ${
-            isSidebarOpen ? "w-80" : "w-0 overflow-hidden border-l-0"
+          className={`fixed inset-y-0 right-0 z-40 flex w-[min(100vw,20rem)] flex-col border-l border-zinc-200 bg-white/95 backdrop-blur-md transition-[transform,width] duration-300 lg:relative lg:z-10 lg:bg-zinc-50/95 dark:border-zinc-800 dark:bg-zinc-900/95 dark:lg:bg-zinc-900/60 ${
+            isSidebarOpen
+              ? "translate-x-0 lg:w-80"
+              : "pointer-events-none translate-x-full lg:w-0 lg:translate-x-0 lg:overflow-hidden lg:border-l-0"
           }`}
         >
-          {/* Toggle sidebar button */}
           <button
+            type="button"
             onClick={() => setIsSidebarOpen(false)}
-            className="absolute -left-3.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-all cursor-pointer shadow-md"
+            className="absolute -left-3.5 top-1/2 hidden -translate-y-1/2 lg:flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 transition-all cursor-pointer shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-800"
+            aria-label="Collapse sidebar"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
 
-          {/* Sidebar content container */}
-          <div className="flex-1 flex flex-col p-5 overflow-y-auto space-y-6 min-w-80">
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(false)}
+            className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 lg:hidden dark:border-zinc-800"
+            aria-label="Close sidebar"
+          >
+            <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+              Palette & stats
+            </span>
+            <ChevronRight className="h-5 w-5 text-zinc-500" />
+          </button>
+
+          <div className="flex min-h-0 flex-1 flex-col space-y-6 overflow-y-auto p-4 sm:p-5">
             {/* Color Palette Section */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                <span className="text-xs font-bold text-zinc-600 uppercase tracking-wider dark:text-zinc-400">
                   Color Palette
                 </span>
-                <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                <div className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-500">
                   <span
                     className="h-3 w-3 rounded-full border border-zinc-800"
                     style={{ backgroundColor: selectedColor }}
@@ -752,10 +920,10 @@ export default function Canvas() {
                         setActiveTool("pen");
                       }
                     }}
-                    className={`h-9 w-9 rounded-lg border-2 transition-all relative flex items-center justify-center cursor-pointer shadow-sm ${
+                    className={`h-8 w-8 sm:h-9 sm:w-9 rounded-lg border-2 transition-all relative flex items-center justify-center cursor-pointer shadow-sm ${
                       selectedColor === color
-                        ? "border-white scale-110 shadow-indigo-500/10 shadow-md"
-                        : "border-transparent hover:scale-105 hover:border-zinc-500"
+                        ? "border-zinc-900 scale-110 shadow-indigo-500/10 shadow-md dark:border-white"
+                        : "border-transparent hover:scale-105 hover:border-zinc-400 dark:hover:border-zinc-500"
                     }`}
                     style={{ backgroundColor: color }}
                     title={color}
@@ -776,7 +944,7 @@ export default function Canvas() {
 
                 {/* Custom Color Input Wrapper */}
                 <label
-                  className={`h-9 w-9 rounded-lg border-2 border-dashed border-zinc-700 hover:border-zinc-500 flex items-center justify-center cursor-pointer transition-all hover:scale-105 bg-zinc-800/40 relative`}
+                  className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg border-2 border-dashed border-zinc-300 hover:border-zinc-500 flex items-center justify-center cursor-pointer transition-all hover:scale-105 bg-zinc-100 relative dark:border-zinc-700 dark:bg-zinc-800/40"
                   title="Choose custom color"
                 >
                   <input
@@ -797,26 +965,26 @@ export default function Canvas() {
               </div>
             </div>
 
-            <div className="h-1px bg-zinc-800/80" />
+            <div className="h-px bg-zinc-200 dark:bg-zinc-800/80" />
 
             {/* Canvas Statistics Section */}
             <div className="space-y-4">
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-indigo-400" />
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                <span className="text-xs font-bold text-zinc-600 uppercase tracking-wider dark:text-zinc-400">
                   Canvas Insights
                 </span>
               </div>
 
               {/* Progress Bar of Painted pixels */}
-              <div className="space-y-1.5 bg-zinc-900/40 border border-zinc-800/50 rounded-xl p-3">
-                <div className="flex items-center justify-between text-xs text-zinc-400">
+              <div className="space-y-1.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800/50 dark:bg-zinc-900/40">
+                <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
                   <span>Painted coverage</span>
-                  <span className="font-mono text-white font-medium">
+                  <span className="font-mono font-medium text-zinc-900 dark:text-white">
                     {stats.totalPainted} / 2500 px ({stats.percent}%)
                   </span>
                 </div>
-                <div className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                   <div
                     className="h-full bg-indigo-500 transition-all duration-300 rounded-full"
                     style={{ width: `${stats.percent}%` }}
@@ -826,31 +994,31 @@ export default function Canvas() {
 
               {/* Metadata Badges */}
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-2.5 flex flex-col justify-between min-h-16">
-                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">
+                <div className="flex min-h-16 flex-col justify-between rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800/50 dark:bg-zinc-900/40">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                     Active Color
                   </span>
-                  <div className="flex items-center gap-1.5 mt-1">
+                  <div className="mt-1 flex items-center gap-1.5">
                     <span
-                      className="h-3 w-3 rounded-full border border-zinc-700"
+                      className="h-3 w-3 rounded-full border border-zinc-300 dark:border-zinc-700"
                       style={{ backgroundColor: selectedColor }}
                     />
-                    <span className="font-mono text-zinc-300">
+                    <span className="font-mono text-zinc-700 dark:text-zinc-300">
                       {selectedColor}
                     </span>
                   </div>
                 </div>
 
-                <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-lg p-2.5 flex flex-col justify-between min-h-16">
-                  <span className="text-zinc-500 text-[10px] uppercase font-bold tracking-wider">
+                <div className="flex min-h-16 flex-col justify-between rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800/50 dark:bg-zinc-900/40">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                     Popular Color
                   </span>
-                  <div className="flex items-center gap-1.5 mt-1">
+                  <div className="mt-1 flex items-center gap-1.5">
                     <span
-                      className="h-3 w-3 rounded-full border border-zinc-700"
+                      className="h-3 w-3 rounded-full border border-zinc-300 dark:border-zinc-700"
                       style={{ backgroundColor: stats.popularColor }}
                     />
-                    <span className="font-mono text-zinc-300">
+                    <span className="font-mono text-zinc-700 dark:text-zinc-300">
                       {stats.popularColor}
                     </span>
                   </div>
@@ -873,9 +1041,11 @@ export default function Canvas() {
                           className="h-2.5 w-2.5 rounded-full border border-zinc-700"
                           style={{ backgroundColor: color }}
                         />
-                        <span className="text-zinc-400">{color}</span>
+                        <span className="text-zinc-600 dark:text-zinc-400">
+                          {color}
+                        </span>
                       </div>
-                      <span className="text-zinc-500">
+                      <span className="text-zinc-500 dark:text-zinc-500">
                         {count} px ({pct}%)
                       </span>
                     </div>
@@ -884,30 +1054,30 @@ export default function Canvas() {
               </div>
             </div>
 
-            <div className="h-px bg-zinc-800/80" />
+            <div className="h-px bg-zinc-200 dark:bg-zinc-800/80" />
 
             {/* Drawing Action History Log */}
             <div className="flex-1 flex flex-col min-h-0 space-y-3">
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4 text-indigo-400" />
-                <span className="text-xs font-bold text-zinc-400 uppercase tracking-wider">
+                <span className="text-xs font-bold text-zinc-600 uppercase tracking-wider dark:text-zinc-400">
                   Your paint logs
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto border border-zinc-800/50 bg-zinc-950/40 rounded-xl p-3 min-h-36 max-h-56 space-y-2 font-mono scrollbar-thin">
+              <div className="scrollbar-thin min-h-36 max-h-48 flex-1 space-y-2 overflow-y-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 font-mono sm:max-h-56 dark:border-zinc-800/50 dark:bg-zinc-950/40">
                 {paintHistory.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-zinc-600 text-xs italic">
+                  <div className="flex h-full items-center justify-center text-xs italic text-zinc-500 dark:text-zinc-600">
                     Paint pixels to see history
                   </div>
                 ) : (
                   paintHistory.map((log, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center justify-between text-[11px] border-b border-zinc-900/60 pb-1 last:border-b-0"
+                      className="flex items-center justify-between border-b border-zinc-200 pb-1 text-[11px] last:border-b-0 dark:border-zinc-900/60"
                     >
                       <span className="text-zinc-500">{log.time}</span>
-                      <span className="text-zinc-300">
+                      <span className="text-zinc-700 dark:text-zinc-300">
                         ({log.x}, {log.y})
                       </span>
                       <span
@@ -923,50 +1093,63 @@ export default function Canvas() {
             </div>
 
             {/* Shortcuts Guide Footer */}
-            <div className="bg-zinc-900/40 border border-zinc-800/40 rounded-xl p-3 text-[10px] text-zinc-500 space-y-1">
-              <div className="flex items-center gap-1 font-bold text-zinc-400 uppercase tracking-wider mb-1">
+            <div className="space-y-1 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[10px] text-zinc-600 dark:border-zinc-800/40 dark:bg-zinc-900/40 dark:text-zinc-500">
+              <div className="mb-1 flex items-center gap-1 font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-400">
                 <Info className="h-3 w-3 text-indigo-400" />
                 <span>Quick Hotkeys</span>
               </div>
               <div className="flex justify-between">
                 <span>Pen / Brush</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">B</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  B
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Eraser</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">E</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  E
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Pipette</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">I</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  I
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Hand / Pan</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">H</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  H
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Hold Space</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
                   Pan Drag
                 </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Toggle Grid</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">G</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  G
+                </kbd>
               </div>
               <div className="flex justify-between">
                 <span>Reset Zoom</span>
-                <kbd className="text-zinc-400 bg-zinc-800 px-1 rounded">R</kbd>
+                <kbd className="rounded bg-zinc-200 px-1 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
+                  R
+                </kbd>
               </div>
             </div>
           </div>
         </aside>
 
-        {/* Sidebar Trigger when sidebar is collapsed */}
         {!isSidebarOpen && (
           <button
+            type="button"
             onClick={() => setIsSidebarOpen(true)}
-            className="absolute right-6 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/90 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-all cursor-pointer shadow-2xl backdrop-blur z-10"
+            className="absolute right-4 top-1/2 z-10 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl border border-zinc-200 bg-white/90 text-zinc-600 shadow-2xl backdrop-blur transition-all hover:bg-zinc-100 hover:text-zinc-900 lg:flex dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            aria-label="Open sidebar"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -976,17 +1159,17 @@ export default function Canvas() {
       {/* Confirmation Modal overlay for Clear Canvas */}
       {isConfirmingClear && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-50 animate-fade-in">
-          <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/90 p-6 shadow-2xl backdrop-blur-md space-y-4 animate-scale-up">
-            <div className="flex items-center gap-3 text-red-400">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-red-950/50 border border-red-900/50">
+          <div className="mx-4 w-full max-w-sm space-y-4 rounded-2xl border border-zinc-200 bg-white/95 p-6 shadow-2xl backdrop-blur-md animate-scale-up dark:border-zinc-800 dark:bg-zinc-900/90">
+            <div className="flex items-center gap-3 text-red-500 dark:text-red-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full border border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/50">
                 <Trash2 className="h-5 w-5" />
               </div>
-              <h3 className="text-base font-bold text-zinc-100">
+              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                 Reset Canvas?
               </h3>
             </div>
 
-            <p className="text-xs text-zinc-400 leading-relaxed">
+            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
               This action will reset all 2,500 pixels back to the default black
               canvas. All custom designs will be cleared. This cannot be undone.
             </p>
@@ -994,7 +1177,7 @@ export default function Canvas() {
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 onClick={() => setIsConfirmingClear(false)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition-all cursor-pointer"
+                className="cursor-pointer rounded-lg bg-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-800 transition-all hover:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
                 Cancel
               </button>
