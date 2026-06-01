@@ -1,4 +1,10 @@
+![r/place — Convex Live Canvas](docs/project-hero.png)
+
 # r/place — Convex Live Canvas
+
+**Live demo:** _[add your URL after deploy]_ · **Source:** [github.com/odilson-dev/rpkace-convex](https://github.com/odilson-dev/rpkace-convex)
+
+> Replace the live demo link above once deployed. Ready-made copy for LinkedIn, Twitter, resume, and portfolio is in [`docs/PROMO.md`](docs/PROMO.md).
 
 A real-time, collaborative pixel canvas inspired by [Reddit’s r/place](https://www.reddit.com/r/place/). Multiple people can paint on the same 50×50 grid at once; every stroke is stored in the backend and pushed live to all connected browsers.
 
