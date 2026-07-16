@@ -1,8 +1,8 @@
-![r/place — Convex Live Canvas](docs/project-hero.png)
-
 # r/place — Convex Live Canvas
 
 **Live demo:** [rplace-convex-lime.vercel.app](https://rplace-convex-lime.vercel.app/) · **Source:** [github.com/odilson-dev/rplace-convex](https://github.com/odilson-dev/rplace-convex)
+
+![r/place — Convex Live Canvas](docs/project-hero.png)
 
 A real-time, collaborative pixel canvas inspired by [Reddit’s r/place](https://www.reddit.com/r/place/). Multiple people can paint on the same 50×50 grid at once; every stroke is stored in the backend and pushed live to all connected browsers.
 
