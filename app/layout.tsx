@@ -1,23 +1,29 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Nunito, Nunito_Sans } from "next/font/google";
 import { ConvexClientProvider } from "./convex-client-provider";
 import { ThemeInit } from "./theme-init";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const display = Nunito({
+  variable: "--font-nunito",
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+});
+
+const sans = Nunito_Sans({
+  variable: "--font-nunito-sans",
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
+const mono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "r/place — Convex Live Canvas",
+  title: "Place — paint together, live",
   description:
-    "A real-time collaborative pixel canvas powered by Convex — paint, zoom, and create pixel art live with others.",
+    "A friendly real-time collaborative pixel canvas. Drop a color, watch friends reply, and grow something together.",
 };
 
 export const viewport: Viewport = {
@@ -35,12 +41,12 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${display.variable} ${sans.variable} ${mono.variable} h-full antialiased`}
     >
       <head>
         <ThemeInit />
       </head>
-      <body className="h-full overflow-hidden flex flex-col bg-[var(--background)] text-[var(--foreground)]">
+      <body className="min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)]">
         <ConvexClientProvider>{children}</ConvexClientProvider>
       </body>
     </html>

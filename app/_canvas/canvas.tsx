@@ -32,6 +32,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // Preset colors for the palette (standard pixel art colors)
@@ -578,17 +579,21 @@ export default function Canvas() {
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white/80 px-3 backdrop-blur-md z-20 sm:h-16 sm:px-4 lg:px-6 dark:border-zinc-800 dark:bg-zinc-900/60">
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-2">
+          <Link
+            href="/"
+            className="flex min-w-0 items-center gap-2 rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-indigo-500"
+            title="Back to home"
+          >
             <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 shadow-lg shadow-indigo-600/30">
               <Sparkles className="h-4 w-4 text-white" />
             </div>
             <h1 className="truncate bg-linear-to-r from-zinc-900 via-indigo-700 to-indigo-500 bg-clip-text text-base font-bold tracking-tight text-transparent sm:text-xl dark:from-zinc-100 dark:via-indigo-200 dark:to-indigo-400">
-              r/place{" "}
+              Place{" "}
               <span className="text-indigo-600 font-medium text-xs px-1 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20 ml-0.5 sm:text-sm sm:px-1.5 sm:py-0.5 sm:ml-1 dark:text-indigo-400">
                 Convex
               </span>
             </h1>
-          </div>
+          </Link>
           <div className="hidden h-5 w-px bg-zinc-300 md:block dark:bg-zinc-800" />
           <div className="hidden items-center gap-2 text-xs md:flex">
             <span className="relative flex h-2 w-2">
